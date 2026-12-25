@@ -12,6 +12,10 @@
   .sq{aspect-ratio:1;position:relative;display:flex;align-items:center;justify-content:center;font-size:min(7vw,46px);cursor:pointer;user-select:none;border:0;padding:0;color:inherit;font-family:serif}
   .l{background:#ecd9b9}.d{background:#a87a53}
   .trench.l{background:#6cc4dc}.trench.d{background:#3d93b3}
+  .sq.fog{background:#4b4e58;box-shadow:none}.sq.fog.d{background:#41444e}
+  .fog>span{visibility:hidden}
+  .fog:not(.can)::before{content:'🌫️';opacity:.45;font-size:.7em}
+  #meter{width:100%;height:10px;accent-color:#ffd93b}
   .sel{box-shadow:inset 0 0 0 4px #ffd93b}
   .last{box-shadow:inset 0 0 0 4px #9bd35a88}
   .hint{box-shadow:inset 0 0 0 5px #ff4fa3}
@@ -35,12 +39,14 @@
 <div id="wrap"><div id="board"></div><div id="flamingo"><div id="say">Король жопа!</div><span>🦩</span></div></div>
 <div id="panel">
   <div id="status"></div>
+  <div>💡 Свет: <b id="light">0</b>/100 <span id="dark"></span></div><progress id="meter" max="100" value="0"></progress>
   <p id="coach"></p>
   <button id="hint">Подсказка</button><button id="undo">Вернуть ход</button><button id="new">Новая партия</button>
   <div>🥐 Ты: <b id="cw">0</b> · Бот: <b id="cb">0</b></div>
   <small>🥐 Взятие на проходе даёт эль круассан.<br>
   🌊 Боковые линии x и y это траншеи, по ним можно ходить.<br>
-  💉 Использованная игла: уколотая фигура (кроме короля) пропускает следующий ход.</small>
+  💉 Использованная игла: уколотая фигура (кроме короля) пропускает следующий ход.<br>
+  💡 Ход тратит 8 света, «Вернуть ход» 20, подсказка 30. На 100 свет гаснет на 3 твоих хода, и 4 дальние линии в тумане.</small>
 </div>
 <script src="engine.js"></script>
 <script>
@@ -49,11 +55,19 @@ const GLYPH = { K:'♚', Q:'♛', R:'♜', B:'♝', N:'♞', P:'♟' };
 const NAME = { K:'король', Q:'ферзь', R:'ладья', B:'слон', N:'конь', P:'пешка' };
 const sqName = i => 'xabcdefghy'[i % 10] + (8 - Math.floor(i / 10));
 const moveName = (s, m) => `${NAME[s.b[m.from].toUpperCase()]} ${sqName(m.from)}–${sqName(m.to)}`;
-let s, history, sel, hint, last, croissants, busy, game = 0;
+let s, history, sel, hint, last, croissants, busy, light, dark, game = 0;
+function spend(n) {
+  if (dark) return false;
+  light = Math.min(100, light + n);
+  if (light < 100) return false;
+  dark = 3; hint = null;
+  coach('Свет отключили! Три хода играешь в тумане.');
+  return true;
+}
 
 function newGame() {
   game++;
-  s = E.initial(); history = []; sel = hint = null; last = null; busy = false;
+  s = E.initial(); history = []; sel = hint = null; last = null; busy = false; light = 0; dark = 0;
   croissants = { w: 0, b: 0 };
   spawnNeedle(); spawnNeedle();
   coach('Я твой коуч. Ты играешь белыми. Начни с центра и не подставляй фигуры.');
@@ -87,6 +101,7 @@ function draw() {
     }
     for (const [on, cls, ch] of [[s.needles.includes(i), 'needle', '💉'], [p && s.stun[E.color(p)] === i, 'stun', '😵']])
       if (on) { const n = document.createElement('span'); n.className = cls; n.textContent = ch; el.append(n); }
+    if (dark && y < 4 && !over()) el.classList.add('fog');
     el.onclick = () => click(i);
     return el;
   }));
@@ -95,6 +110,9 @@ function draw() {
     ? (check ? (s.turn === 'w' ? 'Мат. Бот победил.' : 'Мат. Ты победил!') : 'Пат, ничья.')
     : s.half >= 100 ? 'Ничья по правилу 50 ходов.'
     : (s.turn === 'w' ? 'Твой ход' : 'Бот думает…') + (check ? ' · Шах!' : '');
+  $('light').textContent = light; $('meter').value = light;
+  $('dark').textContent = dark ? `· темно, осталось ходов: ${dark}` : '';
+  $('hint').disabled = $('undo').disabled = dark > 0;
   $('cw').textContent = croissants.w; $('cb').textContent = croissants.b;
 }
 
@@ -113,13 +131,17 @@ function click(i) {
   const m = options[0]; // превращение сразу в ферзя
   busy = true; sel = hint = null;
   const before = s, id = game;
-  history.push({ s, last, croissants: { ...croissants } });
-  play(m); draw();
+  history.push({ s, last, light, croissants: { ...croissants } });
+  const wasDark = dark > 0;
+  play(m);
+  const blackout = spend(8);
+  draw();
   setTimeout(() => {
     if (id !== game) return;
-    review(before, m);
+    if (!blackout && !wasDark) review(before, m);
     if (!over()) { const reply = E.best(s, 3); play(reply); }
     if (!over() && s.needles.length < 2 && Math.random() < .25) spawnNeedle();
+    if (wasDark && --dark === 0) { light = 0; coach('Свет вернули.'); }
     busy = false; draw();
   }, 60);
 }
@@ -135,16 +157,18 @@ function review(before, m) {
   else coach(`Зевок! Надо было: ${best}. Можешь нажать «Вернуть ход».`);
 }
 $('hint').onclick = () => {
-  if (busy || s.turn !== 'w' || over()) return;
+  if (busy || dark || s.turn !== 'w' || over()) return;
+  if (spend(30)) { draw(); return; }
   hint = E.best(s, 3);
   const target = s.b[hint.to];
   coach(`Попробуй: ${moveName(s, hint)}` + (hint.ep ? ' и забери круассан.' : target ? `, это берёт фигуру: ${NAME[target.toUpperCase()]}.` : '.'));
   draw();
 };
 $('undo').onclick = () => {
-  if (busy || !history.length) return;
-  ({ s, last, croissants } = history.pop()); sel = hint = null;
-  coach('Вернули. Подумай ещё раз.'); draw();
+  if (busy || dark || !history.length) return;
+  ({ s, last, light, croissants } = history.pop()); sel = hint = null;
+  coach('Вернули. Подумай ещё раз.');
+  spend(20); draw();
 };
 $('new').onclick = newGame;
 
