@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SuperChess: коуч, круассаны и траншеи</title>
+<style>
+  body{margin:0;background:#1d1b22;color:#f4efe6;font:16px system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;padding:12px}
+  h1{font-size:22px;margin:4px 0 10px}
+  #wrap{position:relative;width:min(96vw,640px)}
+  #board{display:grid;grid-template-columns:repeat(10,1fr)}
+  .sq{aspect-ratio:1;position:relative;display:flex;align-items:center;justify-content:center;font-size:min(7vw,46px);cursor:pointer;user-select:none;border:0;padding:0;color:inherit;font-family:serif}
+  .l{background:#ecd9b9}.d{background:#a87a53}
+  .trench.l{background:#6cc4dc}.trench.d{background:#3d93b3}
+  .sel{box-shadow:inset 0 0 0 4px #ffd93b}
+  .last{box-shadow:inset 0 0 0 4px #9bd35a88}
+  .hint{box-shadow:inset 0 0 0 5px #ff4fa3}
+  .can::after{content:'';position:absolute;width:26%;height:26%;border-radius:50%;background:#0006}
+  .w{color:#fff;text-shadow:0 0 2px #000,0 0 2px #000,0 0 3px #000}
+  .b{color:#141414;text-shadow:0 0 2px #fff8}
+  .needle{position:absolute;font-size:.55em;right:2px;bottom:2px;z-index:1}
+  .stun{position:absolute;font-size:.45em;left:2px;top:2px}
+  #flamingo{position:absolute;width:10%;font-size:min(7vw,46px);text-align:center;pointer-events:none;transition:top 2.4s ease-in-out,left 2.4s ease-in-out;z-index:2}
+  #flamingo span{display:inline-block;animation:bob 1.6s ease-in-out infinite;background:#ff7ab8;border-radius:50%;border:4px solid #ff4fa3;line-height:1.1}
+  #say{position:absolute;bottom:100%;left:0;background:#fff;color:#222;border-radius:10px;padding:4px 8px;font:bold 13px system-ui;white-space:nowrap;display:none}
+  @keyframes bob{50%{transform:translateY(-6px) rotate(8deg)}}
+  #panel{width:min(96vw,640px);margin-top:10px}
+  #coach{background:#332f3d;border-radius:12px;padding:10px 12px;min-height:44px}
+  #panel button{font:inherit;padding:8px 14px;border:0;border-radius:8px;background:#ffd93b;color:#222;cursor:pointer;margin:8px 6px 0 0}
+  small{opacity:.7;display:block;margin-top:10px;line-height:1.5}
+</style>
+</head>
+<body>
+<h1>♞ SuperChess</h1>
+<div id="wrap"><div id="board"></div><div id="flamingo"><div id="say">Король жопа!</div><span>🦩</span></div></div>
+<div id="panel">
+  <div id="status"></div>
+  <p id="coach"></p>
+  <button id="hint">Подсказка</button><button id="undo">Вернуть ход</button><button id="new">Новая партия</button>
+  <div>🥐 Ты: <b id="cw">0</b> · Бот: <b id="cb">0</b></div>
+  <small>🥐 Взятие на проходе даёт эль круассан.<br>
+  🌊 Боковые линии x и y это траншеи, по ним можно ходить.<br>
+  💉 Использованная игла: уколотая фигура (кроме короля) пропускает следующий ход.</small>
+</div>
+<script src="engine.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const GLYPH = { K:'♚', Q:'♛', R:'♜', B:'♝', N:'♞', P:'♟' };
+const NAME = { K:'король', Q:'ферзь', R:'ладья', B:'слон', N:'конь', P:'пешка' };
+const sqName = i => 'xabcdefghy'[i % 10] + (8 - Math.floor(i / 10));
+const moveName = (s, m) => `${NAME[s.b[m.from].toUpperCase()]} ${sqName(m.from)}–${sqName(m.to)}`;
+let s, history, sel, hint, last, croissants, busy, game = 0;
+
+function newGame() {
+  game++;
+  s = E.initial(); history = []; sel = hint = null; last = null; busy = false;
+  croissants = { w: 0, b: 0 };
+  spawnNeedle(); spawnNeedle();
+  coach('Я твой коуч. Ты играешь белыми. Начни с центра и не подставляй фигуры.');
+  draw();
+}
+function spawnNeedle() {
+  const free = [];
+  for (let y = 2; y < 6; y++) for (let x = 1; x < 9; x++) {
+    const i = y * 10 + x;
+    if (!s.b[i] && !s.needles.includes(i)) free.push(i);
+  }
+  if (free.length) s = { ...s, needles: [...s.needles, free[Math.random() * free.length | 0]] };
+}
+const coach = t => { $('coach').textContent = '🧑‍🏫 ' + t; };
+
+function draw() {
+  const list = E.moves(s), targets = sel === null ? [] : list.filter(m => m.from === sel).map(m => m.to);
+  $('board').replaceChildren(...s.b.map((p, i) => {
+    const el = document.createElement('button'), x = i % 10, y = Math.floor(i / 10);
+    el.className = 'sq ' + ((x + y) % 2 ? 'd' : 'l');
+    el.setAttribute('aria-label', sqName(i));
+    if (x === 0 || x === 9) el.classList.add('trench');
+    if (last && (last.from === i || last.to === i)) el.classList.add('last');
+    if (sel === i) el.classList.add('sel');
+    if (targets.includes(i)) el.classList.add('can');
+    if (hint && (hint.from === i || hint.to === i)) el.classList.add('hint');
+    if (p) {
+      const g = document.createElement('span');
+      g.className = E.color(p); g.textContent = GLYPH[p.toUpperCase()] + '\uFE0E';
+      el.append(g);
+    }
+    for (const [on, cls, ch] of [[s.needles.includes(i), 'needle', '💉'], [p && s.stun[E.color(p)] === i, 'stun', '😵']])
+      if (on) { const n = document.createElement('span'); n.className = cls; n.textContent = ch; el.append(n); }
+    el.onclick = () => click(i);
+    return el;
+  }));
+  const check = E.inCheck(s);
+  $('status').textContent = !list.length
+    ? (check ? (s.turn === 'w' ? 'Мат. Бот победил.' : 'Мат. Ты победил!') : 'Пат, ничья.')
+    : s.half >= 100 ? 'Ничья по правилу 50 ходов.'
+    : (s.turn === 'w' ? 'Твой ход' : 'Бот думает…') + (check ? ' · Шах!' : '');
+  $('cw').textContent = croissants.w; $('cb').textContent = croissants.b;
+}
+
+const over = () => !E.moves(s).length || s.half >= 100;
+function play(m) {
+  const who = s.turn;
+  s = E.apply(s, m); last = m;
+  if (m.ep) { croissants[who]++; flash('🥐 Эль круассан!'); }
+  if (E.inCheck(s)) flash('Король жопа!');
+  if (s.stun[who] === m.to) flash('Ай, игла!');
+}
+function click(i) {
+  if (busy || s.turn !== 'w' || over()) return;
+  const options = E.moves(s).filter(m => m.from === sel && m.to === i);
+  if (!options.length) { sel = s.b[i] && E.color(s.b[i]) === 'w' ? i : null; draw(); return; }
+  const m = options[0]; // превращение сразу в ферзя
+  busy = true; sel = hint = null;
+  const before = s, id = game;
+  history.push({ s, last, croissants: { ...croissants } });
+  play(m); draw();
+  setTimeout(() => {
+    if (id !== game) return;
+    review(before, m);
+    if (!over()) { const reply = E.best(s, 3); play(reply); }
+    if (!over() && s.needles.length < 2 && Math.random() < .25) spawnNeedle();
+    busy = false; draw();
+  }, 60);
+}
+function review(before, m) {
+  const list = E.analyse(before, 2);
+  const mine = list.find(r => r.move.from === m.from && r.move.to === m.to && r.move.promo === m.promo);
+  const loss = list[0].score - mine.score, best = moveName(before, list[0].move);
+  if (s.stun.w === m.to) coach('Фигура укололась и на следующем ходу стоит. Обходи иглы.');
+  else if (m.ep) coach('Эль круассан! Приятного аппетита.');
+  else if (loss < 30) coach('Отличный ход.');
+  else if (loss < 90) coach(`Нормально, но чуть сильнее было: ${best}.`);
+  else if (loss < 250) coach(`Неточность. Лучше было: ${best}.`);
+  else coach(`Зевок! Надо было: ${best}. Можешь нажать «Вернуть ход».`);
+}
+$('hint').onclick = () => {
+  if (busy || s.turn !== 'w' || over()) return;
+  hint = E.best(s, 3);
+  const target = s.b[hint.to];
+  coach(`Попробуй: ${moveName(s, hint)}` + (hint.ep ? ' и забери круассан.' : target ? `, это берёт фигуру: ${NAME[target.toUpperCase()]}.` : '.'));
+  draw();
+};
+$('undo').onclick = () => {
+  if (busy || !history.length) return;
+  ({ s, last, croissants } = history.pop()); sel = hint = null;
+  coach('Вернули. Подумай ещё раз.'); draw();
+};
+$('new').onclick = newGame;
+
+let sayTimer;
+function flash(text) {
+  $('say').textContent = text; $('say').style.display = 'block';
+  clearTimeout(sayTimer);
+  sayTimer = setTimeout(() => { $('say').style.display = 'none'; }, 2500);
+}
+let side = 0;
+function swim() {
+  const f = $('flamingo');
+  if (Math.random() < .3) side = 1 - side;
+  f.style.left = side ? '90%' : '0';
+  f.style.top = 5 + Math.random() * 75 + '%';
+  $('say').style.left = side ? 'auto' : '0'; $('say').style.right = side ? '0' : 'auto';
+}
+setInterval(swim, 3000);
+setInterval(() => flash('Король жопа!'), 9000);
+newGame(); swim(); flash('Король жопа!');
+</script>
+</body>
+</html>
