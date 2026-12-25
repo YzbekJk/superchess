@@ -31,6 +31,12 @@
   #coach{background:#332f3d;border-radius:12px;padding:10px 12px;min-height:44px}
   #panel button:disabled{opacity:.4;cursor:default}
   #panel button{font:inherit;padding:8px 14px;border:0;border-radius:8px;background:#ffd93b;color:#222;cursor:pointer;margin:8px 6px 0 0}
+  #shop{background:#332f3d;border-radius:12px;padding:10px;margin-top:10px;text-align:center}
+  #panel #plum{width:96px;height:104px;margin:6px;border-radius:50% 50% 48% 48%;background:radial-gradient(circle at 35% 30%,#c58ae8,#6b2a8f 60%,#3d1457);color:#fff;font-weight:bold;touch-action:manipulation;user-select:none}
+  #panel #plum:active{transform:scale(.92)}
+  .dry .sq.trench:not(.fog){background:#c9a96a}
+  #flamingo.angry{width:16%;transition-duration:1s;font-size:min(10vw,66px)}
+  #flamingo.angry span{background:#e8232f;border-color:#8d0010;animation-duration:.3s}
   small{opacity:.7;display:block;margin-top:10px;line-height:1.5}
 </style>
 </head>
@@ -42,11 +48,18 @@
   <div>💡 Свет: <b id="light">0</b>/100 <span id="dark"></span></div><progress id="meter" max="100" value="0"></progress>
   <p id="coach"></p>
   <button id="hint">Подсказка</button><button id="undo">Вернуть ход</button><button id="new">Новая партия</button>
+  <div id="shop">
+    <b>Сливо кликер</b> · слив: <b id="money">0</b><br>
+    <button id="plum" aria-label="Кликнуть сливу">+1</button>
+    <div>💧 Вода: <b id="water">100</b>/100</div>
+    <button id="payLight">💡 Оплатить свет (40)</button><button id="payWater">💧 Оплатить воду (30)</button>
+  </div>
   <div>🥐 Ты: <b id="cw">0</b> · Бот: <b id="cb">0</b></div>
   <small>🥐 Взятие на проходе даёт эль круассан.<br>
   🌊 Боковые линии x и y это траншеи, по ним можно ходить.<br>
   💉 Использованная игла: уколотая фигура (кроме короля) пропускает следующий ход.<br>
-  💡 Ход тратит 8 света, «Вернуть ход» 20, подсказка 30. На 100 свет гаснет на 3 твоих хода, и 4 дальние линии в тумане.</small>
+  💡 Ход тратит 8 света, «Вернуть ход» 20, подсказка 30. На 100 свет гаснет на 3 твоих хода, и 4 дальние линии в тумане.<br>
+  🫐 Кликай сливу и плати за свет и воду. Каждый твой ход тратит 10 воды. Без воды траншеи сохнут, а фламинго злится и лезет на доску.</small>
 </div>
 <script src="engine.js"></script>
 <script>
@@ -55,7 +68,7 @@ const GLYPH = { K:'♚', Q:'♛', R:'♜', B:'♝', N:'♞', P:'♟' };
 const NAME = { K:'король', Q:'ферзь', R:'ладья', B:'слон', N:'конь', P:'пешка' };
 const sqName = i => 'xabcdefghy'[i % 10] + (8 - Math.floor(i / 10));
 const moveName = (s, m) => `${NAME[s.b[m.from].toUpperCase()]} ${sqName(m.from)}–${sqName(m.to)}`;
-let s, history, sel, hint, last, croissants, busy, light, dark, game = 0;
+let s, history, sel, hint, last, croissants, busy, light, dark, money, water, game = 0;
 function spend(n) {
   if (dark) return false;
   light = Math.min(100, light + n);
@@ -67,7 +80,7 @@ function spend(n) {
 
 function newGame() {
   game++;
-  s = E.initial(); history = []; sel = hint = null; last = null; busy = false; light = 0; dark = 0;
+  s = E.initial(); history = []; sel = hint = null; last = null; busy = false; light = 0; dark = 0; money = 0; water = 100;
   croissants = { w: 0, b: 0 };
   spawnNeedle(); spawnNeedle();
   coach('Я твой коуч. Ты играешь белыми. Начни с центра и не подставляй фигуры.');
@@ -113,6 +126,7 @@ function draw() {
   $('light').textContent = light; $('meter').value = light;
   $('dark').textContent = dark ? `· темно, осталось ходов: ${dark}` : '';
   $('hint').disabled = $('undo').disabled = dark > 0;
+  bills();
   $('cw').textContent = croissants.w; $('cb').textContent = croissants.b;
 }
 
@@ -135,13 +149,15 @@ function click(i) {
   const wasDark = dark > 0;
   play(m);
   const blackout = spend(8);
+  water = Math.max(0, water - 10);
+  if (!water) { coach('Вода не оплачена, фламинго в ярости!'); flash('Плати за воду!'); }
   draw();
   setTimeout(() => {
     if (id !== game) return;
     if (!blackout && !wasDark) review(before, m);
     if (!over()) { const reply = E.best(s, 3); play(reply); }
     if (!over() && s.needles.length < 2 && Math.random() < .25) spawnNeedle();
-    if (wasDark && --dark === 0) { light = 0; coach('Свет вернули.'); }
+    if (wasDark && dark && --dark === 0) { light = 0; coach('Свет вернули.'); }
     busy = false; draw();
   }, 60);
 }
@@ -172,6 +188,23 @@ $('undo').onclick = () => {
 };
 $('new').onclick = newGame;
 
+function bills() {
+  $('money').textContent = money; $('water').textContent = water;
+  $('payLight').disabled = money < 40 || (!light && !dark);
+  $('payWater').disabled = money < 30 || water === 100;
+  $('wrap').classList.toggle('dry', !water);
+  $('flamingo').classList.toggle('angry', !water);
+}
+$('plum').onclick = () => { money++; bills(); };
+$('payLight').onclick = () => {
+  money -= 40; light = 0; dark = 0;
+  coach('Свет оплачен.'); draw();
+};
+$('payWater').onclick = () => {
+  money -= 30; water = 100;
+  coach('Вода оплачена, фламинго доволен.'); draw(); swim();
+};
+
 let sayTimer;
 function flash(text) {
   $('say').textContent = text; $('say').style.display = 'block';
@@ -182,12 +215,12 @@ let side = 0;
 function swim() {
   const f = $('flamingo');
   if (Math.random() < .3) side = 1 - side;
-  f.style.left = side ? '90%' : '0';
+  f.style.left = !water ? Math.random() * 84 + '%' : side ? '90%' : '0';
   f.style.top = 5 + Math.random() * 75 + '%';
   $('say').style.left = side ? 'auto' : '0'; $('say').style.right = side ? '0' : 'auto';
 }
 setInterval(swim, 3000);
-setInterval(() => flash('Король жопа!'), 9000);
+setInterval(() => flash(water ? 'Король жопа!' : 'Плати за воду!'), 9000);
 newGame(); swim(); flash('Король жопа!');
 </script>
 </body>
