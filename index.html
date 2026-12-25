@@ -8,13 +8,12 @@
   body{margin:0;background:#1d1b22;color:#f4efe6;font:16px system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;padding:12px}
   h1{font-size:22px;margin:4px 0 10px}
   #wrap{position:relative;width:min(96vw,640px)}
-  #board{display:grid;grid-template-columns:repeat(10,1fr)}
+  #board{display:grid;grid-template-columns:repeat(10,minmax(0,1fr))}
   .sq{aspect-ratio:1;position:relative;display:flex;align-items:center;justify-content:center;font-size:min(7vw,46px);cursor:pointer;user-select:none;border:0;padding:0;color:inherit;font-family:serif}
   .l{background:#ecd9b9}.d{background:#a87a53}
   .trench.l{background:#6cc4dc}.trench.d{background:#3d93b3}
   .sq.fog{background:#4b4e58;box-shadow:none}.sq.fog.d{background:#41444e}
   .fog>span{visibility:hidden}
-  .fog:not(.can)::before{content:'🌫️';opacity:.45;font-size:.7em}
   #meter{width:100%;height:10px;accent-color:#ffd93b}
   .sel{box-shadow:inset 0 0 0 4px #ffd93b}
   .last{box-shadow:inset 0 0 0 4px #9bd35a88}
@@ -30,6 +29,7 @@
   @keyframes bob{50%{transform:translateY(-6px) rotate(8deg)}}
   #panel{width:min(96vw,640px);margin-top:10px}
   #coach{background:#332f3d;border-radius:12px;padding:10px 12px;min-height:44px}
+  #panel button:disabled{opacity:.4;cursor:default}
   #panel button{font:inherit;padding:8px 14px;border:0;border-radius:8px;background:#ffd93b;color:#222;cursor:pointer;margin:8px 6px 0 0}
   small{opacity:.7;display:block;margin-top:10px;line-height:1.5}
 </style>
