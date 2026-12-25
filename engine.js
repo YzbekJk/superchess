@@ -14,7 +14,7 @@ const E = (() => {
       b[i + OFF] = p; b[W + i + OFF] = 'p';
       b[6 * W + i + OFF] = 'P'; b[7 * W + i + OFF] = p.toUpperCase();
     });
-    return { b, turn: 'w', castle: 'KQkq', ep: -1, needles: [], stun: { w: -1, b: -1 }, half: 0 };
+    return { b, turn: 'w', castle: 'KQkq', ep: -1, half: 0 };
   }
 
   function attacked(s, sq, by) {
@@ -97,23 +97,12 @@ const E = (() => {
     if (p === 'k') { drop('k'); drop('q'); }
     for (const [sq, ch] of [[7*W+OFF+7,'K'], [7*W+OFF,'Q'], [OFF+7,'k'], [OFF,'q']])
       if (m.from === sq || m.to === sq) drop(ch);
-    // укол использованной иглой: фигура пропускает следующий свой ход
-    const stun = { ...s.stun, [c]: -1 };
-    let needles = s.needles;
-    if (needles.includes(m.to) && p.toUpperCase() !== 'K') {
-      stun[c] = m.to;
-      needles = needles.filter(n => n !== m.to);
-    }
-    return { b, turn: other(c), castle, needles, stun,
+    return { b, turn: other(c), castle,
       ep: m.double ? (m.from + m.to) / 2 : -1,
       half: captured || p.toUpperCase() === 'P' ? 0 : s.half + 1 };
   }
 
-  function moves(s) {
-    const legal = pseudo(s).filter(m => !inCheck(apply(s, m), s.turn));
-    const awake = legal.filter(m => m.from !== s.stun[s.turn]);
-    return awake.length ? awake : legal; // если ходить больше нечем, игла не держит
-  }
+  const moves = s => pseudo(s).filter(m => !inCheck(apply(s, m), s.turn));
 
   const VAL = { P: 100, N: 320, B: 330, R: 500, Q: 900, K: 0 };
   function evaluate(s) {
@@ -125,7 +114,6 @@ const E = (() => {
       const centre = 8 - Math.abs(x - (W - 1) / 2) - Math.abs(y - 3.5);
       let k = VAL[t] + (t === 'K' ? -3 * centre : 4 * centre);
       if (t === 'P') k += 7 * (c === 'w' ? 6 - y : y - 1);
-      if (s.stun[c] === i) k -= 40;
       v += c === 'w' ? k : -k;
     }
     return s.turn === 'w' ? v : -v;
@@ -138,7 +126,7 @@ const E = (() => {
     const stand = evaluate(s);
     if (stand >= beta || d === 0) return stand;
     alpha = Math.max(alpha, stand);
-    for (const m of ordered(s, pseudo(s).filter(m => s.b[m.to] && m.from !== s.stun[s.turn]))) {
+    for (const m of ordered(s, pseudo(s).filter(m => s.b[m.to]))) {
       const n = apply(s, m);
       if (inCheck(n, s.turn)) continue;
       const v = -quiet(n, -beta, -alpha, d - 1);
